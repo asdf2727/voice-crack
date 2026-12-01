@@ -10,7 +10,7 @@ class GLU(nn.Module):
     def forward(self, x: Tensor) -> Tensor:
         return self.value(x).mul(self.gate(x))
 
-class GatedFFN(nn.Module):
+class GatedFFN(nn.Sequential):
     def __init__(self,
                  in_dim: int,
                  hidden_dim: int,
@@ -18,16 +18,14 @@ class GatedFFN(nn.Module):
                  scale: float | None = None):
         if out_dim is None:
             out_dim = in_dim
-        super().__init__()
-        self.up = GLU(in_dim, hidden_dim)
-        self.down = nn.Linear(hidden_dim, out_dim)
+        super().__init__(
+            GLU(in_dim, hidden_dim),
+            nn.Linear(hidden_dim, out_dim)
+        )
         if scale is None: return
         with torch.no_grad():
-            self.down.weight *= scale
-            self.down.bias *= scale
-
-    def forward(self, x: Tensor) -> Tensor:
-        return self.down(self.up(x))
+            self[-1].weight *= scale
+            self[-1].bias *= scale
 
 class StandardFFN(nn.Sequential):
     def __init__(self,

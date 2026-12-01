@@ -10,7 +10,7 @@ from audio.file_stream import FileSource, FileSink
 from audio.tensor_stream import ArraySource
 from datasets.vctk import VCTK_092
 from models import VoiceCrack
-from modules import stft
+from modules import *
 from voice_crack.const import VERSION
 
 def check_strides(x: Tensor):
@@ -53,7 +53,7 @@ def main():
             break
         elif cmd[0] == "load":
             in_spec = load(cmd[1:])
-            out_wav = decode(stft.to_out_feats(in_spec))
+            out_wav = decode(STFT.to_out_feats(in_spec))
         elif cmd[0] == "run":
             padded = F.pad(in_spec, (0, 0, 0, 0, model.latency, 0))
             out_spec = model(padded).detach()
