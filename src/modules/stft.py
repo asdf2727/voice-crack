@@ -19,6 +19,7 @@ def _show_hsv(hsv: np.ndarray):
     pyplot.show()
 
 class ComplexSpec(Tensor):
+    __torch_function__ = torch._C._disabled_torch_function_impl
     def to_out_feats(self, eps: float = 1e-8) -> OutFeatureSpec:
         mag = self.abs().clamp_min(eps)
         log_mag = mag.log1p()
@@ -42,6 +43,7 @@ class ComplexSpec(Tensor):
         ), dim=-1).movedim(-2, -3).as_subclass(InFeatureSpec)
 
 class OutFeatureSpec(Tensor):
+    __torch_function__ = torch._C._disabled_torch_function_impl
     @property
     def log_mag(self) -> Tensor:
         return Tensor(self[..., 0])
@@ -64,7 +66,7 @@ class OutFeatureSpec(Tensor):
 
     def to_in_feats(self) -> InFeatureSpec:
         phs = self.phase
-        init_phs = torch.zeros_like(phs[..., :1])
+        init_phs = torch.zeros_like(phs[..., :1, :])
         phs_diff = _wrap_angle(phs.diff(dim=-2, prepend=init_phs))
         return torch.cat((
             self, phs.unsqueeze(-1), phs_diff.unsqueeze(-1)

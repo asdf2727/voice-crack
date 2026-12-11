@@ -14,6 +14,7 @@ from torch.utils.flop_counter import FlopCounterMode
 from datasets.vctk import VCTK_092, SampleType
 from loss import *
 from models import VoiceCrack
+from modules import InFeatureSpec
 from voice_crack.const import VERSION
 
 if not os.path.exists(f"../../models/{VERSION}"):
@@ -62,7 +63,7 @@ class Trainer:
 
         self.model.vae_prior.update(mean, log_var)
 
-        mag, phs = mag_phs_loss(spec[..., self.model.latency:, :, :], recon)
+        mag, phs = mag_phs_loss(spec[..., self.model.latency:, :, :].as_subclass(InFeatureSpec), recon)
         vae = self.model.vae_prior.kld_loss(mean, log_var)
         return mag, phs, vae
 
@@ -143,7 +144,7 @@ class Trainer:
         in_spec.show_hsv()
         padded = F.pad(in_spec, (0, 0, 0, 0, self.model.latency, 0))
         out_spec = self.model(padded).detach()
-        out_spec.show_hsv()
+        out_spec.to_in_feats().show_hsv()
 
     def run_training(self,
                      epochs: int):
