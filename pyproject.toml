@@ -3,9 +3,6 @@ name = "voice-crack"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-authors = [
-    { name = "Cezar Titianu", email = "titicezar@gmail.com" }
-]
 requires-python = ">=3.14"
 dependencies = [
     "matplotlib>=3.11.1",
@@ -15,7 +12,7 @@ dependencies = [
     "soxr>=1.1.0",
     "torch>=2.14.0",
     "torchaudio>=2.11.0",
-    "torchcodec==0.16.0",
+    "torchcodec==1.0.0",
 ]
 
 [project.scripts]

@@ -1,20 +1,19 @@
+import csv
 import os
 import random
 import select
 import sys
-import csv
-
-from random import randrange
 from datetime import datetime
+from random import randrange
 
 import torch
 import torch.nn.functional as F
+from torch import Tensor
 from torch.utils.flop_counter import FlopCounterMode
 
 from datasets.vctk import VCTK_092, SampleType
-from models import VoiceCrack
-from modules.stft import *
 from loss import *
+from models import VoiceCrack
 from voice_crack.const import VERSION
 
 if not os.path.exists(f"../../models/{VERSION}"):
@@ -141,10 +140,10 @@ class Trainer:
 
     def show_spec(self, wav: Tensor):
         in_spec = self.model.enc(wav)
-        show_hsv(self.model.enc.feats_to_hsv(in_spec.cpu()))
+        in_spec.show_hsv()
         padded = F.pad(in_spec, (0, 0, 0, 0, self.model.latency, 0))
         out_spec = self.model(padded).detach()
-        show_hsv(self.model.dec.feats_to_hsv(out_spec.cpu()))
+        out_spec.show_hsv()
 
     def run_training(self,
                      epochs: int):
@@ -169,7 +168,7 @@ class Trainer:
 
 def main():
     model = VoiceCrack(1024, 4, 512)
-    trainer = Trainer(model, torch.device("cuda"), vae_w=0.1, comp_batch=True)
+    trainer = Trainer(model, torch.device("cuda"), vae_w=0.1, comp_batch=False)
     if os.path.exists(f"../../models/{VERSION}/latest.pt"):
         trainer.model.load_checkpoint(f"../../models/{VERSION}/latest.pt")
     else:

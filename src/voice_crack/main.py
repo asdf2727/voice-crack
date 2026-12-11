@@ -5,9 +5,7 @@ import torch
 from torch import Tensor
 import torch.nn.functional as F
 
-from audio.device_stream import DeviceSink
-from audio.file_stream import FileSource, FileSink
-from audio.tensor_stream import ArraySource
+from audio import *
 from datasets.vctk import VCTK_092
 from models import VoiceCrack
 from modules import *
@@ -25,12 +23,14 @@ if os.path.exists(f"../../models/{VERSION}/latest.pt"):
     print(model.vae_prior.snr[model.vae_prior.relevant_dims()])
     print(str(model.freq_bin_filter.weight.detach().numpy()))
     print(str(model.freq_bin_filter.bias.detach().numpy()))
+else:
+    print("No model found!")
 
 dataset = None
 if os.path.exists("../../datasets/VCTK-Corpus-0.92"):
     dataset = VCTK_092("../../datasets/")
 
-def load(cmd: list[str]) -> Tensor:
+def load(cmd: list[str]) -> InFeatureSpec:
     if cmd[0] == "vctk":
         assert dataset is not None
         wav_id = int(cmd[1]) if len(cmd) > 1 else random.randrange(0, len(dataset))
@@ -41,7 +41,7 @@ def load(cmd: list[str]) -> Tensor:
     else:
         wav = Tensor(FileSource(cmd[0], 128, 48000).get_wav())
     spec = encode(wav)
-    stft.show_hsv(encode.feats_to_hsv(spec))
+    spec.show_hsv()
     return spec
 
 def main():
@@ -53,23 +53,25 @@ def main():
             break
         elif cmd[0] == "load":
             in_spec = load(cmd[1:])
-            out_wav = decode(STFT.to_out_feats(in_spec))
+            out_wav = decode(in_spec.to_out_feats())
         elif cmd[0] == "run":
             padded = F.pad(in_spec, (0, 0, 0, 0, model.latency, 0))
             out_spec = model(padded).detach()
-            stft.show_hsv(decode.feats_to_hsv(out_spec))
+            out_spec.show_hsv()
             out_wav = decode(out_spec)
-        elif cmd[0] == "play":
-            DeviceSink.dump_source(ArraySource(out_wav, 0.05, 48000))
-        elif cmd[0] == "save":
-            FileSink.dump_source("../../output.wav", ArraySource(out_wav, 0.05, 48000))
         elif cmd[0] == "test":
             in_spec = load(["vctk"])
             padded = F.pad(in_spec, (0, 0, 0, 0, model.latency, 0))
             out_spec = model(padded).detach()
-            stft.show_hsv(decode.feats_to_hsv(out_spec))
+            out_spec.show_hsv()
             out_wav = decode(out_spec)
             DeviceSink.dump_source(ArraySource(out_wav, 0.05, 48000))
+        elif out_wav is None:
+            print("Nothing to play")
+        elif cmd[0] == "play":
+            DeviceSink.dump_source(ArraySource(out_wav, 0.05, 48000))
+        elif cmd[0] == "save":
+            FileSink.dump_source("../../output.wav", ArraySource(out_wav, 0.05, 48000))
 
 
 if __name__ == "__main__":

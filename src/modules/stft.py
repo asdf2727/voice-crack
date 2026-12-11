@@ -1,20 +1,32 @@
 import torch
 from torch import nn, Tensor
+
 from typing import Callable
 import numpy as np
+from matplotlib import pyplot, colors
 
 def _wrap_angle(angle: Tensor) -> Tensor:
     return (angle + torch.pi).remainder(2 * torch.pi) - torch.pi
+
+def _show_hsv(hsv: np.ndarray):
+    rgb = colors.hsv_to_rgb(hsv)
+    h, w = rgb.shape[:2]
+    dpi = 100
+    fig = pyplot.figure(figsize=(w / dpi, h / dpi), dpi=dpi)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_axis_off()
+    ax.imshow(rgb, origin="lower", interpolation="none")
+    pyplot.show()
 
 class ComplexSpec(Tensor):
     def to_out_feats(self, eps: float = 1e-8) -> OutFeatureSpec:
         mag = self.abs().clamp_min(eps)
         log_mag = mag.log1p()
         unit_c = self / mag
-        return OutFeatureSpec(torch.stack((
+        return torch.stack((
             log_mag,
             unit_c.real, unit_c.imag
-        ), dim=-1).movedim(-2, -3))
+        ), dim=-1).movedim(-2, -3).as_subclass(OutFeatureSpec)
 
     def to_in_feats(self, eps: float = 1e-8) -> InFeatureSpec:
         mag = self.abs().clamp_min(eps)
@@ -23,73 +35,61 @@ class ComplexSpec(Tensor):
         phs = self.angle()
         init_phs = torch.zeros_like(phs[..., :1])
         phs_diff = _wrap_angle(phs.diff(prepend=init_phs))
-        return InFeatureSpec(torch.stack((
+        return torch.stack((
             log_mag,
             unit_c.real, unit_c.imag,
             phs, phs_diff
-        ), dim=-1).movedim(-2, -3))
+        ), dim=-1).movedim(-2, -3).as_subclass(InFeatureSpec)
 
 class OutFeatureSpec(Tensor):
     @property
-    def log_mag(self):
-        return self[..., 0]
+    def log_mag(self) -> Tensor:
+        return Tensor(self[..., 0])
     @property
-    def unit_c_real(self):
-        return self[..., 1]
+    def unit_c_real(self) -> Tensor:
+        return Tensor(self[..., 1])
     @property
-    def unit_c_imag(self):
-        return self[..., 2]
+    def unit_c_imag(self) -> Tensor:
+        return Tensor(self[..., 2])
     @property
-    def unit_c(self):
+    def unit_c(self) -> Tensor:
         return torch.complex(self.unit_c_real, self.unit_c_imag)
 
     @property
-    def phase(self):
+    def phase(self) -> Tensor:
         return torch.atan2(self.unit_c_imag, self.unit_c_real)
 
     def to_complex(self) -> ComplexSpec:
-        return torch.polar(self.log_mag.expm1(), phs).movedim(-2, -1)
+        return torch.polar(self.log_mag.expm1(), self.phase).movedim(-2, -1).as_subclass(ComplexSpec)
 
     def to_in_feats(self) -> InFeatureSpec:
         phs = self.phase
         init_phs = torch.zeros_like(phs[..., :1])
         phs_diff = _wrap_angle(phs.diff(dim=-2, prepend=init_phs))
-        return InFeatureSpec(torch.cat((
+        return torch.cat((
             self, phs.unsqueeze(-1), phs_diff.unsqueeze(-1)
-        ), dim=-1))
+        ), dim=-1).as_subclass(InFeatureSpec)
 
-class InFeatureSpec(Tensor):
+class InFeatureSpec(OutFeatureSpec):
     @property
-    def log_mag(self):
-        return self[..., 0]
+    def phase(self) -> Tensor:
+        return Tensor(self[..., 3])
     @property
-    def unit_c_real(self):
-        return self[..., 1]
-    @property
-    def unit_c_imag(self):
-        return self[..., 2]
-    @property
-    def unit_c(self):
-        return torch.complex(self.unit_c_real, self.unit_c_imag)
-    @property
-    def phase(self):
-        return self[..., 3]
-    @property
-    def phase_diff(self):
-        return self[..., 4]
+    def phase_diff(self) -> Tensor:
+        return Tensor(self[..., 4])
 
-    def to_out_feats(self) -> OutFeatureSpec:
-        return OutFeatureSpec(self[..., 0:3])
-
-    def to_hsv(self) -> np.ndarray:
-        log_mag = self.log_mag.numpy()
-        phs_diff = self.phase_diff.numpy()
+    def _to_hsv(self) -> np.ndarray:
+        log_mag = self.log_mag.cpu().numpy()
+        phs_diff = self.phase_diff.cpu().numpy()
         abs_log_mag = np.abs(log_mag)
         log_mag_sign = (1 + np.sign(log_mag)) / 2
         h = ((phs_diff + np.pi * log_mag_sign) / (2 * np.pi) + 0.5) % 1
         s = np.ones_like(h)
         v = abs_log_mag / abs_log_mag.max()
         return np.stack([h, s, v], axis=-1).transpose(1, 0, 2)
+
+    def show_hsv(self):
+        _show_hsv(self._to_hsv())
 
 
 class STFT(nn.Module):
@@ -105,7 +105,7 @@ class STFT(nn.Module):
         return self.n_fft // 2 + 1
 
     def stft(self, x: Tensor) -> ComplexSpec:
-        return ComplexSpec(torch.stft(
+        return torch.stft(
             x,
             self.n_fft,
             self.hop,
@@ -114,7 +114,7 @@ class STFT(nn.Module):
             center=False,
             onesided=True,
             return_complex=True
-        ))
+        ).as_subclass(ComplexSpec)
 
     def forward(self, x: Tensor) -> InFeatureSpec:
         return self.stft(x).to_in_feats()
@@ -145,15 +145,3 @@ class ISTFT(nn.Module):
 
     def forward(self, x: OutFeatureSpec) -> Tensor:
         return self.istft(x.to_complex())
-
-from matplotlib import pyplot, colors
-
-def show_hsv(hsv: np.ndarray):
-    rgb = colors.hsv_to_rgb(hsv)
-    h, w = rgb.shape[:2]
-    dpi = 100
-    fig = pyplot.figure(figsize=(w / dpi, h / dpi), dpi=dpi)
-    ax = fig.add_axes([0, 0, 1, 1])
-    ax.set_axis_off()
-    ax.imshow(rgb, origin="lower", interpolation="none")
-    pyplot.show()
