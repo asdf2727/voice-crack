@@ -1,7 +1,6 @@
 import torch
 from torch import nn, Tensor
 
-from typing import Callable
 import numpy as np
 from matplotlib import pyplot, colors
 
@@ -96,11 +95,12 @@ class InFeatureSpec(OutFeatureSpec):
 
 class STFT(nn.Module):
     def __init__(self, n_fft: int, win_chunks: int = 1,
-                 window: Callable[[int], Tensor] = torch.hamming_window):
+                 window: Tensor | None = None):
         super().__init__()
         self.hop = n_fft // win_chunks
         self.n_fft = n_fft
-        self.register_buffer("window", window(self.n_fft))
+        self.window = (window if window is not None else
+                       torch.hann_window(n_fft, periodic=True))
 
     @property
     def out_freq(self) -> int:
@@ -113,7 +113,7 @@ class STFT(nn.Module):
             self.hop,
             self.n_fft,
             self.window,
-            center=False,
+            pad_mode='constant',
             onesided=True,
             return_complex=True
         ).as_subclass(ComplexSpec)
@@ -127,22 +127,20 @@ class ISTFT(nn.Module):
         super().__init__()
         self.hop = enc.hop
         self.n_fft = enc.n_fft
-        self.register_buffer("window", enc.window.clone())
+        self.window = enc.window
 
     @property
     def in_freq(self) -> int:
         return self.n_fft // 2 + 1
 
-    def istft(self, x: Tensor, length: int | None = None) -> Tensor:
+    def istft(self, x: ComplexSpec) -> Tensor:
         return torch.istft(
             x,
             self.n_fft,
             self.hop,
             self.n_fft,
             self.window,
-            center=False,
-            onesided=True,
-            length=length
+            onesided=True
         )
 
     def forward(self, x: OutFeatureSpec) -> Tensor:

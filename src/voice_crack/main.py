@@ -42,8 +42,12 @@ def load(cmd: list[str]) -> InFeatureSpec:
         wav = torch.load(cmd[1], map_location="cpu")
     else:
         wav = Tensor(FileSource(cmd[0], 128, 48000).get_wav())
+    spec0 = stft.STFT(512, 4)(wav)
+    spec0.show_hsv()
     spec = encode(wav)
     spec.show_hsv()
+    spec2 = stft.STFT(2048, 4)(wav)
+    spec2.show_hsv()
     return spec
 
 def main():
