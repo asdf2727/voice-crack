@@ -57,7 +57,7 @@ class Trainer:
             self.csv_buffer.append(["step", "mag", "phs", "vae", "tot"])
 
     def _run_batch(self, x: Tensor):
-        spec = self.model.enc(x)
+        spec = self.model.stft(x)
         mean, log_var = self.model.spec_to_latent(spec)
         recon = self.model.latent_to_spec(mean, log_var)
 
@@ -140,7 +140,7 @@ class Trainer:
         return False
 
     def show_spec(self, wav: Tensor):
-        in_spec = self.model.enc(wav)
+        in_spec = self.model.stft(wav)
         in_spec.show_hsv()
         padded = F.pad(in_spec, (0, 0, 0, 0, self.model.latency, 0))
         out_spec = self.model(padded).detach()

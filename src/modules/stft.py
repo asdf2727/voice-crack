@@ -76,14 +76,16 @@ class STFT(nn.Module):
         super().__init__()
         self.hop = n_fft // win_chunks
         self.n_fft = n_fft
-        self.window = (window if window is not None else
-                       torch.hann_window(n_fft, periodic=True))
+        if window is None:
+            window = torch.hann_window(n_fft, periodic=True)
+            #window = torch.sin(torch.linspace(0, np.pi, n_fft))
+        self.register_buffer('window', window)
 
     @property
-    def out_freq(self) -> int:
+    def freq(self) -> int:
         return self.n_fft // 2 + 1
 
-    def stft(self, x: Tensor) -> ComplexSpec:
+    def stft(self, x: Tensor) -> FeatureSpec:
         return torch.stft(
             x,
             self.n_fft,
@@ -93,26 +95,11 @@ class STFT(nn.Module):
             pad_mode='constant',
             onesided=True,
             return_complex=True
-        ).as_subclass(ComplexSpec)
+        ).as_subclass(ComplexSpec).to_feats()
 
-    def forward(self, x: Tensor) -> FeatureSpec:
-        return self.stft(x).to_feats()
-
-
-class ISTFT(nn.Module):
-    def __init__(self, enc: STFT):
-        super().__init__()
-        self.hop = enc.hop
-        self.n_fft = enc.n_fft
-        self.window = enc.window
-
-    @property
-    def in_freq(self) -> int:
-        return self.n_fft // 2 + 1
-
-    def istft(self, x: ComplexSpec) -> Tensor:
+    def istft(self, x: FeatureSpec) -> Tensor:
         return torch.istft(
-            x,
+            x.to_complex(),
             self.n_fft,
             self.hop,
             self.n_fft,
@@ -120,5 +107,5 @@ class ISTFT(nn.Module):
             onesided=True
         )
 
-    def forward(self, x: FeatureSpec) -> Tensor:
-        return self.istft(x.to_complex())
+    def forward(self, x: Tensor) -> FeatureSpec:
+        return self.stft(x)

@@ -9,7 +9,8 @@ class VoiceCrack(nn.Module):
                  n_fft: int,
                  win_chunks: int,
                  vocos_dim: int,
-                 conv_layers: int = 12):
+                 conv_layers: int = 12,
+                 stft_window: Tensor | None = None):
         super().__init__()
         self.n_fft = n_fft
         self.win_chunks = win_chunks
@@ -17,15 +18,13 @@ class VoiceCrack(nn.Module):
         self.conv_layers = conv_layers
         self.step_cnt = 0
 
-        self.enc = STFT(n_fft, win_chunks)
-        self.dec = ISTFT(self.enc)
-        in_feats = FeatureSpec.feat_count() * self.enc.out_freq
-        out_feats = FeatureSpec.feat_count() * self.dec.in_freq
-        self.enc_map = GatedFFN(in_feats, in_feats, self.vocos_dim)
+        self.stft = STFT(n_fft, win_chunks, stft_window)
+        feats = FeatureSpec.feat_count() * self.stft.freq
+        self.enc_map = GatedFFN(feats, feats, self.vocos_dim)
         self.enc_vocos = Vocos(self.vocos_dim, self.conv_layers)
         self.bottleneck = VAE(self.vocos_dim, self.vocos_dim)
         self.dec_vocos = Vocos(self.vocos_dim, self.conv_layers)
-        self.dec_map = GatedFFN(self.vocos_dim, out_feats, out_feats)
+        self.dec_map = GatedFFN(self.vocos_dim, feats, feats)
         self.vae_prior = vae_loss.UnitPrior(self.bottleneck.latent_dim)
 
     def _config_dict(self):
@@ -33,7 +32,6 @@ class VoiceCrack(nn.Module):
             "n_fft": self.n_fft,
             "win_chunks": self.win_chunks,
             "vocos_dim": self.vocos_dim,
-            "freq_bin_feats": self.freq_bin_feats,
             "conv_layers": self.conv_layers,
         }
 
