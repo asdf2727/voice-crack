@@ -19,29 +19,16 @@ def _show_hsv(hsv: np.ndarray):
 
 class ComplexSpec(Tensor):
     __torch_function__ = torch._C._disabled_torch_function_impl
-    def to_out_feats(self, eps: float = 1e-8) -> OutFeatureSpec:
+    def to_feats(self, eps: float = 1e-8) -> FeatureSpec:
         mag = self.abs().clamp_min(eps)
         log_mag = mag.log1p()
         unit_c = self / mag
         return torch.stack((
             log_mag,
             unit_c.real, unit_c.imag
-        ), dim=-1).movedim(-2, -3).as_subclass(OutFeatureSpec)
+        ), dim=-1).movedim(-2, -3).as_subclass(FeatureSpec)
 
-    def to_in_feats(self, eps: float = 1e-8) -> InFeatureSpec:
-        mag = self.abs().clamp_min(eps)
-        log_mag = mag.log1p()
-        unit_c = self / mag
-        phs = self.angle()
-        init_phs = torch.zeros_like(phs[..., :1])
-        phs_diff = _wrap_angle(phs.diff(prepend=init_phs))
-        return torch.stack((
-            log_mag,
-            unit_c.real, unit_c.imag,
-            phs, phs_diff
-        ), dim=-1).movedim(-2, -3).as_subclass(InFeatureSpec)
-
-class OutFeatureSpec(Tensor):
+class FeatureSpec(Tensor):
     __torch_function__ = torch._C._disabled_torch_function_impl
     @property
     def log_mag(self) -> Tensor:
@@ -56,6 +43,10 @@ class OutFeatureSpec(Tensor):
     def unit_c(self) -> Tensor:
         return torch.complex(self.unit_c_real, self.unit_c_imag)
 
+    @staticmethod
+    def feat_count() -> int:
+        return 3
+
     @property
     def phase(self) -> Tensor:
         return torch.atan2(self.unit_c_imag, self.unit_c_real)
@@ -63,25 +54,11 @@ class OutFeatureSpec(Tensor):
     def to_complex(self) -> ComplexSpec:
         return torch.polar(self.log_mag.expm1(), self.phase).movedim(-2, -1).as_subclass(ComplexSpec)
 
-    def to_in_feats(self) -> InFeatureSpec:
-        phs = self.phase
-        init_phs = torch.zeros_like(phs[..., :1, :])
-        phs_diff = _wrap_angle(phs.diff(dim=-2, prepend=init_phs))
-        return torch.cat((
-            self, phs.unsqueeze(-1), phs_diff.unsqueeze(-1)
-        ), dim=-1).as_subclass(InFeatureSpec)
-
-class InFeatureSpec(OutFeatureSpec):
-    @property
-    def phase(self) -> Tensor:
-        return Tensor(self[..., 3])
-    @property
-    def phase_diff(self) -> Tensor:
-        return Tensor(self[..., 4])
-
     def _to_hsv(self) -> np.ndarray:
         log_mag = self.log_mag.cpu().numpy()
-        phs_diff = self.phase_diff.cpu().numpy()
+        phase = self.phase
+        init_phs = torch.zeros_like(phase[..., :1, :])
+        phs_diff = _wrap_angle(phase.diff(dim=-2, prepend=init_phs)).cpu().numpy()
         abs_log_mag = np.abs(log_mag)
         log_mag_sign = (1 + np.sign(log_mag)) / 2
         h = ((phs_diff + np.pi * log_mag_sign) / (2 * np.pi) + 0.5) % 1
@@ -118,8 +95,8 @@ class STFT(nn.Module):
             return_complex=True
         ).as_subclass(ComplexSpec)
 
-    def forward(self, x: Tensor) -> InFeatureSpec:
-        return self.stft(x).to_in_feats()
+    def forward(self, x: Tensor) -> FeatureSpec:
+        return self.stft(x).to_feats()
 
 
 class ISTFT(nn.Module):
@@ -143,5 +120,5 @@ class ISTFT(nn.Module):
             onesided=True
         )
 
-    def forward(self, x: OutFeatureSpec) -> Tensor:
+    def forward(self, x: FeatureSpec) -> Tensor:
         return self.istft(x.to_complex())

@@ -23,8 +23,6 @@ if os.path.exists(f"../../models/{VERSION}/latest.pt"):
     encode = model.enc
     decode = model.dec
     print(model.vae_prior.snr[model.vae_prior.relevant_dims()])
-    print(str(model.freq_bin_filter.weight.detach().numpy()))
-    print(str(model.freq_bin_filter.bias.detach().numpy()))
 else:
     print("No model found!")
 
@@ -32,7 +30,7 @@ dataset = None
 if os.path.exists("../../datasets/VCTK-Corpus-0.92"):
     dataset = VCTK_092("../../datasets/")
 
-def load(cmd: list[str]) -> InFeatureSpec:
+def load(cmd: list[str]) -> FeatureSpec:
     if len(cmd) == 0 or cmd[0] == "vctk":
         assert dataset is not None
         wav_id = int(cmd[1]) if len(cmd) > 1 else random.randrange(0, len(dataset))
@@ -63,13 +61,13 @@ def main():
         elif cmd[0] == "run":
             padded = F.pad(in_spec, (0, 0, 0, 0, model.latency, 0))
             out_spec = model(padded)
-            out_spec.to_in_feats().show_hsv()
+            out_spec.show_hsv()
             out_wav = decode(out_spec)
         elif cmd[0] == "test":
             in_spec = load(["vctk"])
             padded = F.pad(in_spec, (0, 0, 0, 0, model.latency, 0))
-            out_spec = model(padded).detach().as_subclass(OutFeatureSpec)
-            out_spec.to_in_feats().show_hsv()
+            out_spec = model(padded).detach().as_subclass(FeatureSpec)
+            out_spec.show_hsv()
             out_wav = decode(out_spec)
             DeviceSink.dump_source(ArraySource(out_wav, 0.05, 48000))
         elif out_wav is None:

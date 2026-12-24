@@ -9,21 +9,18 @@ class VoiceCrack(nn.Module):
                  n_fft: int,
                  win_chunks: int,
                  vocos_dim: int,
-                 freq_bin_feats: int = 3,
                  conv_layers: int = 12):
         super().__init__()
         self.n_fft = n_fft
         self.win_chunks = win_chunks
         self.vocos_dim = vocos_dim
-        self.freq_bin_feats = freq_bin_feats
         self.conv_layers = conv_layers
         self.step_cnt = 0
 
         self.enc = STFT(n_fft, win_chunks)
         self.dec = ISTFT(self.enc)
-        in_feats = self.freq_bin_feats * self.enc.out_freq
-        out_feats = 3 * self.dec.in_freq
-        self.freq_bin_filter = nn.Linear(5, self.freq_bin_feats)
+        in_feats = FeatureSpec.feat_count() * self.enc.out_freq
+        out_feats = FeatureSpec.feat_count() * self.dec.in_freq
         self.enc_map = GatedFFN(in_feats, in_feats, self.vocos_dim)
         self.enc_vocos = Vocos(self.vocos_dim, self.conv_layers)
         self.bottleneck = VAE(self.vocos_dim, self.vocos_dim)
@@ -65,26 +62,25 @@ class VoiceCrack(nn.Module):
     def latency(self):
         return self.enc_vocos.latency + self.dec_vocos.latency
 
-    def _encode_spec(self, spec: InFeatureSpec) -> Tensor:
-        filtered = self.freq_bin_filter(spec)  # select features
-        flattened = torch.flatten(filtered, -2, -1)  # flatten frequency and feature dimensions
+    def _encode_spec(self, spec: FeatureSpec) -> Tensor:
+        flattened = torch.flatten(spec, -2, -1)  # flatten frequency and feature dimensions
         return self.enc_vocos(self.enc_map(flattened))  # run encoder vocos
 
-    def _decode_spec(self, latent: Tensor) -> OutFeatureSpec:
+    def _decode_spec(self, latent: Tensor) -> FeatureSpec:
         decoded = self.dec_map(self.dec_vocos(latent))  # run decoder vocos
         split = torch.unflatten(decoded, -1, (-1, 3))  # unflatten into frequency bins with features
-        return split.as_subclass(OutFeatureSpec)
+        return split.as_subclass(FeatureSpec)
 
-    def spec_to_latent(self, spec: InFeatureSpec) -> tuple[Tensor, Tensor]:
+    def spec_to_latent(self, spec: FeatureSpec) -> tuple[Tensor, Tensor]:
         encoded = self._encode_spec(spec)
         mean, log_var = self.bottleneck.split(encoded)
         return mean, log_var
 
-    def latent_to_spec(self, mean: Tensor, log_var: Tensor) -> OutFeatureSpec:
+    def latent_to_spec(self, mean: Tensor, log_var: Tensor) -> FeatureSpec:
         sample = self.bottleneck.sample(mean, log_var)
         return self._decode_spec(sample)
 
-    def forward(self, spec: InFeatureSpec) -> OutFeatureSpec:
+    def forward(self, spec: FeatureSpec) -> FeatureSpec:
         encoded = self._encode_spec(spec)
         sample = self.bottleneck(encoded)
         return self._decode_spec(sample)
