@@ -114,7 +114,7 @@ class Trainer:
         gen = disc = fm = None
         tot_gen = mag + phs + vae * self.vae_w
 
-        if tot_gen.item() > 200:
+        if tot_gen.item() > 400:
             print("Caught loss explosion bug!")
             self._save("bug")
             for wav in batch:
@@ -194,7 +194,7 @@ class Trainer:
         out_spec.show_hsv()
 
     def run_training(self, epochs: int):
-        loader = torch.utils.data.DataLoader(self.dataset, 4, True, collate_fn=batch_wavs, num_workers=4)
+        loader = torch.utils.data.DataLoader(self.dataset, 8, True, collate_fn=batch_wavs, num_workers=4)
         for epoch in range(epochs):
             self._run_epoch(loader, step_size=8)
             self._save(f"step_{self.model.step_cnt}")
@@ -215,8 +215,8 @@ class Trainer:
 
 def main():
     model = VoiceCrack(1024, 4, 512)
-    print_tree(model)
-    trainer = Trainer(model, torch.device("cuda"), vae_w=0.1, comp_batch=False)
+    print_tree(model, show_leaves=True)
+    trainer = Trainer(model, torch.device("cuda"), vae_w=0.1, gan_w=0.01, comp_batch=False)
     if os.path.exists(f"../../models/{VERSION}/latest.pt"):
         trainer.model.load_checkpoint(f"../../models/{VERSION}/latest.pt")
     else:

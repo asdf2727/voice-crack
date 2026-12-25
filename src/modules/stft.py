@@ -18,6 +18,7 @@ def _show_hsv(hsv: np.ndarray):
     pyplot.show()
 
 class ComplexSpec(Tensor):
+    """(B?, T, F)"""
     __torch_function__ = torch._C._disabled_torch_function_impl
     def to_feats(self, eps: float = 1e-8) -> FeatureSpec:
         mag = self.abs().clamp_min(eps)
@@ -29,18 +30,23 @@ class ComplexSpec(Tensor):
         ), dim=-1).movedim(-2, -3).as_subclass(FeatureSpec)
 
 class FeatureSpec(Tensor):
+    """(B?, T, F, C)"""
     __torch_function__ = torch._C._disabled_torch_function_impl
     @property
     def log_mag(self) -> Tensor:
+        """(B?, T, F)"""
         return Tensor(self[..., 0])
     @property
     def unit_c_real(self) -> Tensor:
+        """(B?, T, F)"""
         return Tensor(self[..., 1])
     @property
     def unit_c_imag(self) -> Tensor:
+        """(B?, T, F)"""
         return Tensor(self[..., 2])
     @property
     def unit_c(self) -> Tensor:
+        """(B?, T, F)"""
         return torch.complex(self.unit_c_real, self.unit_c_imag)
 
     @staticmethod
@@ -49,6 +55,7 @@ class FeatureSpec(Tensor):
 
     @property
     def phase(self) -> Tensor:
+        """(B?, T, F)"""
         return torch.atan2(self.unit_c_imag, self.unit_c_real)
 
     def to_complex(self) -> ComplexSpec:
@@ -86,6 +93,7 @@ class STFT(nn.Module):
         return self.n_fft // 2 + 1
 
     def stft(self, x: Tensor) -> FeatureSpec:
+        """(B?, T) -> (B?, T, F, C)"""
         return torch.stft(
             x,
             self.n_fft,
@@ -98,6 +106,7 @@ class STFT(nn.Module):
         ).as_subclass(ComplexSpec).to_feats()
 
     def istft(self, x: FeatureSpec) -> Tensor:
+        """(B?, T, F, C) -> (B?, T)"""
         return torch.istft(
             x.to_complex(),
             self.n_fft,
@@ -108,4 +117,5 @@ class STFT(nn.Module):
         )
 
     def forward(self, x: Tensor) -> FeatureSpec:
+        """(B?, T) -> (B?, T, F, C)"""
         return self.stft(x)

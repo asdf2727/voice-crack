@@ -7,7 +7,7 @@ def feature_match_loss(real: Tensor, fake: Tensor) -> Tensor:
     L1 loss between real and fake features, agnostic to mismatch amplitude.
     This makes it robust for the moving target that is the discriminator.
     """
-    return torch.abs(real - fake).mean()
+    return torch.abs(real - fake).sum(dim=-1).mean()
 
 class GANLoss:
     @staticmethod
@@ -40,9 +40,9 @@ class ClampedHingeLoss(GANLoss):
     """
     @staticmethod
     def gen_loss(fake: Tensor) -> Tensor:
-        return torch.clamp_min(1 - fake, 0).mean()
+        return torch.clamp_min(1 - fake, 0).sum(dim=-1).mean()
 
     @staticmethod
     def disc_loss(real: Tensor, fake: Tensor) -> Tensor:
-        return (torch.clamp_min(1 - real, 0).mean() +
-                torch.clamp_min(1 + fake, 0).mean())
+        return (torch.clamp_min(1 - real, 0).sum(dim=-1).mean() +
+                torch.clamp_min(1 + fake, 0).sum(dim=-1).mean())

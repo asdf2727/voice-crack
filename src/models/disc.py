@@ -12,16 +12,17 @@ class STFTDiscriminator(nn.Module):
         super().__init__()
         in_chnls = FeatureSpec.feat_count()
         self.convs = nn.ModuleList([
-            nn.Conv2d(in_chnls, channels, (3, 9), (1, 1), (0, 4)),
-            nn.Conv2d(channels, channels, (3, 9), (1, 2), (0, 4)),
-            nn.Conv2d(channels, channels, (3, 9), (1, 2), (0, 4), (2, 1)),
-            nn.Conv2d(channels, channels, (3, 9), (1, 2), (0, 4), (4, 1)),
-            nn.Conv2d(channels, channels, (3, 3), (1, 1), (0, 1)),
+            nn.Conv2d(in_chnls, channels, (9, 3), (1, 1), (4, 0)),
+            nn.Conv2d(channels, channels, (9, 3), (2, 1), (4, 0)),
+            nn.Conv2d(channels, channels, (9, 3), (2, 1), (4, 0), (1, 2)),
+            nn.Conv2d(channels, channels, (9, 3), (2, 1), (4, 0), (1, 4)),
+            nn.Conv2d(channels, channels, (3, 3), (1, 1), (1, 0)),
         ])
-        self.last_conv = nn.Conv2d(channels, 1, (3, 3), (1, 1), (0, 1))
+        self.last_conv = nn.Conv2d(channels, 1, (3, 3), (1, 1), (1, 0))
 
     def features(self, spec: FeatureSpec) -> list[Tensor]:
-        feat = spec.swapdims(-1, -3) # F, T, C -> C, T, F
+        """(B?, T, F, C) -> list[(B?, C, T, F)]"""
+        feat = spec.movedim(-1, -3) # T, F, C -> C, T, F
         feats: list[Tensor] = []
         for layer in self.convs:
             feat = F.leaky_relu(layer(feat), 0.2)
@@ -29,7 +30,8 @@ class STFTDiscriminator(nn.Module):
         return feats
 
     def forward(self, spec: FeatureSpec) -> tuple[list[Tensor], Tensor]:
+        """(B?, T, F, C) -> list[(B?, C, T, F)], (B?, T, F)"""
         features = self.features(spec)
         logits = self.last_conv(features[-1])
-        logits = logits.swapdims(-1, -3).flatten(-2) # C(1), T, F -> F, T
+        logits = logits.movedim(-3, -1).flatten(-2) # C, T, F -> T, F
         return features, logits

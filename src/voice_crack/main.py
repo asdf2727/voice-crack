@@ -21,7 +21,7 @@ else:
     print("No model found! Creating new one")
     model = VoiceCrack(1024, 2, 512).eval()
 
-print_tree(model)
+print_tree(model, show_leaves=True)
 print(model.vae_prior.snr[model.vae_prior.relevant_dims()])
 
 dataset = VCTK_092("../../datasets/", download=True)

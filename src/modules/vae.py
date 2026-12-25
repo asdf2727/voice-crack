@@ -4,7 +4,7 @@ from torch import nn, Tensor
 class VAE(nn.Module):
     def __init__(self, in_dim: int, out_dim: int):
         super().__init__()
-        self._latent_dim = min(in_dim, out_dim)
+        self._latent_dim = max(in_dim, out_dim)
         self.to_latent = nn.Linear(in_dim, 2 * self._latent_dim)
         self.from_latent = nn.Linear(self._latent_dim, out_dim)
 
