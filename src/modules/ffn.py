@@ -1,4 +1,4 @@
-from sympy.printing.pytorch import torch
+import torch
 from torch import nn, Tensor
 
 class GLU(nn.Module):

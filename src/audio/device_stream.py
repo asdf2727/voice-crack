@@ -10,7 +10,7 @@ class DeviceSource(StreamSource):
         self._sr = sr
         self._chunk_size = int(sr * chunk_time)
         self.q = queue.Queue[np.ndarray]()
-        if device is str:
+        if type(device) is str:
             device = sd.query_devices(device, 'input')["index"]
         self._stream = sd.InputStream(
             samplerate=sr,
