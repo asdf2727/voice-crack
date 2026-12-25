@@ -3,6 +3,7 @@ from torch import nn, Tensor
 
 from loss import *
 from modules import *
+from .disc import STFTDiscriminator
 
 class VoiceCrack(nn.Module):
     def __init__(self,
@@ -10,12 +11,14 @@ class VoiceCrack(nn.Module):
                  win_chunks: int,
                  vocos_dim: int,
                  conv_layers: int = 12,
+                 disc_channels: int = 32,
                  stft_window: Tensor | None = None):
         super().__init__()
         self.n_fft = n_fft
         self.win_chunks = win_chunks
         self.vocos_dim = vocos_dim
         self.conv_layers = conv_layers
+        self.disc_channels = disc_channels
         self.step_cnt = 0
 
         self.stft = STFT(n_fft, win_chunks, stft_window)
@@ -26,6 +29,7 @@ class VoiceCrack(nn.Module):
         self.dec_vocos = Vocos(self.vocos_dim, self.conv_layers)
         self.dec_map = GatedFFN(self.vocos_dim, feats, feats)
         self.vae_prior = vae_loss.UnitPrior(self.bottleneck.latent_dim)
+        self.disc = STFTDiscriminator(disc_channels)
 
     def _config_dict(self):
         return {
@@ -33,6 +37,7 @@ class VoiceCrack(nn.Module):
             "win_chunks": self.win_chunks,
             "vocos_dim": self.vocos_dim,
             "conv_layers": self.conv_layers,
+            "disc_channels": self.disc_channels,
         }
 
     def save_model(self, path):

@@ -41,39 +41,113 @@ class Trainer:
                  device: torch.device = torch.device("cpu"),
                  lr: float = 1e-4,
                  vae_w: float = 1.0,
+                 gan_w: float | None = 1.0,
+                 fm_w: float | None = None,
                  comp_batch: bool = False):
         self.device = device
         self.model = model.to(device)
+
         print(f"{sum(p.numel() for p in self.model.parameters())} total parameters:")
-        for p in self.model.parameters():
-            print(f"\t{p.numel()} - {list(p.shape)}")
-        self.opt = torch.optim.Adam(self.model.parameters(), lr=lr, fused=True)
-        self.vae_w = torch.tensor(vae_w)
+        for name, p in self.model.named_parameters():
+            print(f"\t{name}: {p.numel()} - {list(p.shape)}")
+
+        gen_params = [p for n, p in model.named_parameters() if not n.startswith("disc.")]
+        self.gen_opt = torch.optim.AdamW(gen_params, lr=lr, fused=True)
+        self.disc_opt = torch.optim.AdamW(model.disc.parameters(), lr=lr, fused=True)
+
+        self.recon_func = mag_phs_loss
+        self.adv_func: GANLoss = ClampedHingeLoss()
+
+        self.vae_w = vae_w
+        self.gan_w = gan_w
+        self.fm_w = fm_w
         self.dataset = VCTK_092("../../datasets", download=True)
         self.csv_buffer: list[list[str]] = []
-        self._run_batch_comp = self._run_batch if not comp_batch else \
-            torch.compile(self._run_batch, fullgraph=True, dynamic=False)
+        self._batch_vae_comp = self._batch_vae if not comp_batch else \
+            torch.compile(self._batch_vae, fullgraph=True, dynamic=False)
         if not os.path.exists(f"../../models/{VERSION}/hist.csv"):
-            self.csv_buffer.append(["step", "mag", "phs", "vae", "tot"])
+            self.csv_buffer.append(["step", "mag", "phs", "vae", "gen", "fm", "tot_g", "disc"])
 
-    def _run_batch(self, x: Tensor):
+    def _batch_vae(self, x: Tensor) -> tuple[Tensor, Tensor, Tensor, FeatureSpec, FeatureSpec]:
         spec = self.model.stft(x)
         mean, log_var = self.model.spec_to_latent(spec)
         recon = self.model.latent_to_spec(mean, log_var)
-
         self.model.vae_prior.update(mean, log_var)
-
-        mag, phs = mag_phs_loss(spec[..., self.model.latency:, :, :].as_subclass(FeatureSpec), recon)
+        real = spec[..., self.model.latency:, :, :].detach().as_subclass(FeatureSpec)
+        mag, phs = self.recon_func(real, recon)
         vae = self.model.vae_prior.kld_loss(mean, log_var)
-        return mag, phs, vae
+        return mag, phs, vae, real, recon
+
+    def _batch_gan(self, real: FeatureSpec, recon: FeatureSpec) -> tuple[Tensor, list[Tensor]]:
+        """
+        Computes losses for the generator and feature matching loss.
+        WARNING: This function also SILENTLY computes the discriminator gradient.
+        """
+        disc = self.model.disc
+
+        for p in disc.parameters():
+            p.requires_grad_(True)
+        feats_real, logits_real = disc(real)
+        _, logits_detach = disc(recon.detach())
+        self.adv_func.disc_loss(logits_real, logits_detach).backward()
+        for p in disc.parameters():
+            p.requires_grad_(False)
+
+        feats_fake, logits_fake = disc(recon)
+        gen = self.adv_func.gen_loss(logits_fake)
+        #  Detach real features so they don't read the graph deleted from discriminator training.
+        fm = [feature_match_loss(r.detach(), f)
+            for r, f in zip(feats_real, feats_fake)]
+        return gen, fm
+
+    def _log_batch(self, losses: list[Tensor | list[Tensor] | None]):
+        batch_data = [f"{self.model.step_cnt}"]
+        for loss in losses:
+            if type(loss) is list:
+                loss_str = "|".join(f"{term.item():.2f}" for term in loss)
+            elif type(loss) is Tensor:
+                loss_str = f"{loss.item():.4f}"
+            else:
+                loss_str = "  N/A  "
+            batch_data += [loss_str]
+        self.csv_buffer.append(batch_data)
+        print(" - ".join(batch_data))
+
+    def _run_batch(self, batch: Tensor, log: bool = True, compiled: bool = True):
+        mag, phs, vae, real, recon = (
+            self._batch_vae_comp(batch) if compiled else self._batch_vae(batch))
+        gen = disc = fm = None
+        tot_gen = mag + phs + vae * self.vae_w
+
+        if tot_gen.item() > 200:
+            print("Caught loss explosion bug!")
+            self._save("bug")
+            for wav in batch:
+                mag, phs, vae, _, _ = self._batch_vae(wav)
+                if mag + phs + vae * self.vae_w < 200:
+                    continue
+                print(f"{mag} - {phs} - {vae}")
+                torch.save(wav, "input.pt")
+                self.show_spec(wav)
+            raise AssertionError
+
+        if self.gan_w is not None:
+            assert type(self.gan_w) is float, "GAN weight is not a float"
+            gen, fm = self._batch_gan(real, recon)
+            tot_gen += gen * self.gan_w
+            if self.fm_w is not None:
+                tot_gen += sum(fm) * self.fm_w
+
+        tot_gen.backward()
+
+        if log: self._log_batch(
+            [mag, phs, vae, gen, fm, tot_gen, disc])
 
     def _get_batch_flops(self, loader) -> int:
         wav = next(iter(loader))[0].to(self.device)
         with FlopCounterMode(display=False) as counter:
-            mag, phs, vae = self._run_batch(wav)
-            loss = mag + phs + vae * self.vae_w
-            loss.backward()
-        self.model.zero_grad(set_to_none=True)
+            self._run_batch(wav, log=False, compiled=False)
+        self.model.zero_grad()
         return counter.get_total_flops()
 
     def _run_epoch(self,
@@ -82,40 +156,18 @@ class Trainer:
         since_last_step = 0
         batch_flops = self._get_batch_flops(loader)
         begin_time = datetime.now()
-        self.opt.zero_grad()
+        self.gen_opt.zero_grad()
         for batch in loader:
             since_last_step += batch.shape[0]
-            batch = batch.to(self.device)
-            mag, phs, vae = self._run_batch_comp(batch)
-            loss = mag + phs + vae * self.vae_w
-            loss.backward()
-
-            if loss.item() > 200:
-                print("Caught loss explosion bug!")
-                for wav in batch:
-                    mag, phs, vae = self._run_batch(wav)
-                    loss = mag + phs + vae * self.vae_w
-                    if loss < 200: continue
-                    print(f"{mag} - {phs} - {vae} - {loss}")
-                    self.show_spec(wav)
-                    torch.save(wav, "input.pt")
-                self._save("bug")
-                raise AssertionError
-
+            self._run_batch(batch.to(self.device))
             if since_last_step < step_size:
                 continue
 
-            self.opt.step()
-            self.opt.zero_grad()
-
-            step_data = [
-                f"{self.model.step_cnt}",
-                f"{mag.item():.4f}",
-                f"{phs.item():.4f}",
-                f"{vae.item():.4f}",
-                f"{loss.item():.4f}"]
-            self.csv_buffer.append(step_data)
-            print(" - ".join(step_data))
+            self.gen_opt.step()
+            self.gen_opt.zero_grad()
+            if self.gan_w is not None:
+                self.disc_opt.step()
+                self.disc_opt.zero_grad()
 
             end_time = datetime.now()
             gflops = batch_flops * since_last_step / ((end_time - begin_time).microseconds * 1000)

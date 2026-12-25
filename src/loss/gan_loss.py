@@ -2,8 +2,12 @@ import torch
 from torch import nn, Tensor
 
 
-def feature_match_loss(real: list[Tensor], fake: list[Tensor]) -> list[Tensor]:
-    return [torch.abs(r - f) for r, f in zip(real, fake)]
+def feature_match_loss(real: Tensor, fake: Tensor) -> Tensor:
+    """
+    L1 loss between real and fake features, agnostic to mismatch amplitude.
+    This makes it robust for the moving target that is the discriminator.
+    """
+    return torch.abs(real - fake).mean()
 
 class GANLoss:
     @staticmethod
