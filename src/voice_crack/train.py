@@ -13,7 +13,7 @@ from torch.utils.flop_counter import FlopCounterMode
 
 from datasets.vctk import VCTK_092, SampleType
 from loss import *
-from models import VoiceCrack
+from models import *
 from modules import FeatureSpec
 from voice_crack.const import VERSION
 
@@ -38,7 +38,7 @@ def batch_wavs(inputs: list[SampleType]) -> Tensor:
 class Trainer:
     def __init__(self,
                  model: VoiceCrack,
-                 device: torch.device = torch.device("cpu"),
+                 device: torch.device = torch.device("cuda"),
                  lr: float = 1e-4,
                  vae_w: float = 1.0,
                  gan_w: float | None = 1.0,
@@ -46,10 +46,6 @@ class Trainer:
                  comp_batch: bool = False):
         self.device = device
         self.model = model.to(device)
-
-        print(f"{sum(p.numel() for p in self.model.parameters())} total parameters:")
-        for name, p in self.model.named_parameters():
-            print(f"\t{name}: {p.numel()} - {list(p.shape)}")
 
         gen_params = [p for n, p in model.named_parameters() if not n.startswith("disc.")]
         self.gen_opt = torch.optim.AdamW(gen_params, lr=lr, fused=True)
@@ -78,27 +74,26 @@ class Trainer:
         vae = self.model.vae_prior.kld_loss(mean, log_var)
         return mag, phs, vae, real, recon
 
-    def _batch_gan(self, real: FeatureSpec, recon: FeatureSpec) -> tuple[Tensor, list[Tensor]]:
+    def _batch_gan(self, real: FeatureSpec, recon: FeatureSpec) -> tuple[Tensor, list[Tensor], Tensor]:
         """
         Computes losses for the generator and feature matching loss.
         WARNING: This function also SILENTLY computes the discriminator gradient.
         """
-        disc = self.model.disc
+        disc_model = self.model.disc
 
-        for p in disc.parameters():
-            p.requires_grad_(True)
-        feats_real, logits_real = disc(real)
-        _, logits_detach = disc(recon.detach())
-        self.adv_func.disc_loss(logits_real, logits_detach).backward()
-        for p in disc.parameters():
-            p.requires_grad_(False)
+        [p.requires_grad_(True) for p in disc_model.parameters()]
+        feats_real, logits_real = disc_model(real)
+        _, logits_detach = disc_model(recon.detach())
+        disc = self.adv_func.disc_loss(logits_real, logits_detach)
+        disc.backward()
+        [p.requires_grad_(False) for p in disc_model.parameters()]
 
-        feats_fake, logits_fake = disc(recon)
+        feats_fake, logits_fake = disc_model(recon)
         gen = self.adv_func.gen_loss(logits_fake)
         #  Detach real features so they don't read the graph deleted from discriminator training.
         fm = [feature_match_loss(r.detach(), f)
             for r, f in zip(feats_real, feats_fake)]
-        return gen, fm
+        return gen, fm, disc.detach()
 
     def _log_batch(self, losses: list[Tensor | list[Tensor] | None]):
         batch_data = [f"{self.model.step_cnt}"]
@@ -133,7 +128,7 @@ class Trainer:
 
         if self.gan_w is not None:
             assert type(self.gan_w) is float, "GAN weight is not a float"
-            gen, fm = self._batch_gan(real, recon)
+            gen, fm, disc = self._batch_gan(real, recon)
             tot_gen += gen * self.gan_w
             if self.fm_w is not None:
                 tot_gen += sum(fm) * self.fm_w
@@ -195,14 +190,13 @@ class Trainer:
         in_spec = self.model.stft(wav)
         in_spec.show_hsv()
         padded = F.pad(in_spec, (0, 0, 0, 0, self.model.latency, 0))
-        out_spec = self.model(padded).detach()
+        out_spec = self.model(padded).as_subclass(FeatureSpec)
         out_spec.show_hsv()
 
-    def run_training(self,
-                     epochs: int):
-        loader = torch.utils.data.DataLoader(self.dataset, 16, True, collate_fn=batch_wavs, num_workers=4)
+    def run_training(self, epochs: int):
+        loader = torch.utils.data.DataLoader(self.dataset, 4, True, collate_fn=batch_wavs, num_workers=4)
         for epoch in range(epochs):
-            self._run_epoch(loader, step_size=16)
+            self._run_epoch(loader, step_size=8)
             self._save(f"step_{self.model.step_cnt}")
 
     def _save(self, name: str):
@@ -221,6 +215,7 @@ class Trainer:
 
 def main():
     model = VoiceCrack(1024, 4, 512)
+    print_tree(model)
     trainer = Trainer(model, torch.device("cuda"), vae_w=0.1, comp_batch=False)
     if os.path.exists(f"../../models/{VERSION}/latest.pt"):
         trainer.model.load_checkpoint(f"../../models/{VERSION}/latest.pt")

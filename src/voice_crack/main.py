@@ -7,7 +7,7 @@ import torch.nn.functional as F
 
 from audio import *
 from datasets.vctk import VCTK_092
-from models import VoiceCrack
+from models import *
 from modules import *
 from voice_crack.const import VERSION
 
@@ -18,9 +18,10 @@ def check_strides(x: Tensor):
 if os.path.exists(f"../../models/{VERSION}/latest.pt"):
     model = VoiceCrack.load_model(f"../../models/{VERSION}/latest.pt").eval()
 else:
+    print("No model found! Creating new one")
     model = VoiceCrack(1024, 2, 512).eval()
-    print("No model found! Created new one")
 
+print_tree(model)
 print(model.vae_prior.snr[model.vae_prior.relevant_dims()])
 
 dataset = VCTK_092("../../datasets/", download=True)

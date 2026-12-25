@@ -12,7 +12,7 @@ def _show_hsv(hsv: np.ndarray):
     h, w = rgb.shape[:2]
     dpi = 100
     fig = pyplot.figure(figsize=(w / dpi, h / dpi), dpi=dpi)
-    ax = fig.add_axes([0, 0, 1, 1])
+    ax = fig.add_axes((0, 0, 1, 1))
     ax.set_axis_off()
     ax.imshow(rgb, origin="lower", interpolation="none")
     pyplot.show()
@@ -55,10 +55,10 @@ class FeatureSpec(Tensor):
         return torch.polar(self.log_mag.expm1(), self.phase).movedim(-2, -1).as_subclass(ComplexSpec)
 
     def _to_hsv(self) -> np.ndarray:
-        log_mag = self.log_mag.cpu().numpy()
+        log_mag = self.log_mag.cpu().detach().numpy()
         phase = self.phase
         init_phs = torch.zeros_like(phase[..., :1, :])
-        phs_diff = _wrap_angle(phase.diff(dim=-2, prepend=init_phs)).cpu().numpy()
+        phs_diff = _wrap_angle(phase.diff(dim=-2, prepend=init_phs)).cpu().detach().numpy()
         abs_log_mag = np.abs(log_mag)
         log_mag_sign = (1 + np.sign(log_mag)) / 2
         h = ((phs_diff + np.pi * log_mag_sign) / (2 * np.pi) + 0.5) % 1
