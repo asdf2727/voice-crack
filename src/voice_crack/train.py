@@ -216,7 +216,7 @@ class Trainer:
 def main():
     model = VoiceCrack(1024, 4, 512)
     print_tree(model, show_leaves=True)
-    trainer = Trainer(model, torch.device("cuda"), vae_w=0.1, gan_w=0.01, comp_batch=False)
+    trainer = Trainer(model, torch.device("cuda"), vae_w=0.1, gan_w=0.1, fm_w=0.1, comp_batch=False)
     if os.path.exists(f"../../models/{VERSION}/latest.pt"):
         trainer.model.load_checkpoint(f"../../models/{VERSION}/latest.pt")
     else:

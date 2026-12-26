@@ -12,10 +12,10 @@ class STFTDiscriminator(nn.Module):
         super().__init__()
         in_chnls = FeatureSpec.feat_count()
         self.convs = nn.ModuleList([
-            nn.Conv2d(in_chnls, channels, (9, 3), (1, 1), (4, 0)),
-            nn.Conv2d(channels, channels, (9, 3), (2, 1), (4, 0)),
-            nn.Conv2d(channels, channels, (9, 3), (2, 1), (4, 0), (1, 2)),
-            nn.Conv2d(channels, channels, (9, 3), (2, 1), (4, 0), (1, 4)),
+            nn.Conv2d(in_chnls, channels, (3, 9), (1, 1), (4, 0)),
+            nn.Conv2d(channels, channels, (3, 9), (1, 2), (4, 0)),
+            nn.Conv2d(channels, channels, (3, 9), (1, 2), (4, 0), (2, 1)),
+            nn.Conv2d(channels, channels, (3, 9), (1, 2), (4, 0), (4, 1)),
             nn.Conv2d(channels, channels, (3, 3), (1, 1), (1, 0)),
         ])
         self.last_conv = nn.Conv2d(channels, 1, (3, 3), (1, 1), (1, 0))
