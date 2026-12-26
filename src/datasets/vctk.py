@@ -48,6 +48,8 @@ class VCTK_092(Dataset):
 
         if not os.path.isdir(self._path):
             archive = root / "VCTK-Corpus-0.92.zip"
+            if not os.path.isdir(archive):
+                os.makedirs(archive)
             if not os.path.isfile(archive):
                 if not download:
                     raise RuntimeError("Dataset not found. Please use `download=True` to download it.")

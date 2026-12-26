@@ -3,6 +3,7 @@ import os
 import random
 import select
 import sys
+import signal
 from datetime import datetime
 from random import randrange
 
@@ -16,6 +17,14 @@ from loss import *
 from models import *
 from modules import FeatureSpec
 from voice_crack.const import VERSION
+
+signal_caught = False
+def signal_handler(sig, frame):
+    global signal_caught
+    if not signal_caught:
+        signal_caught = True
+        print(f'Caught signal {sig}. Stopping training...')
+signal.signal(signal.SIGINT, signal_handler)
 
 if not os.path.exists(f"../../models/{VERSION}"):
     os.mkdir(f"../../models/{VERSION}")
@@ -62,7 +71,7 @@ class Trainer:
         self._batch_vae_comp = self._batch_vae if not comp_batch else \
             torch.compile(self._batch_vae, fullgraph=True, dynamic=False)
         if not os.path.exists(f"../../models/{VERSION}/hist.csv"):
-            self.csv_buffer.append(["step", "mag", "phs", "vae", "gen", "fm", "tot_g", "disc"])
+            self.csv_buffer.append(["step", "mag", "phs", "vae", "gen", "fm", "tot_g", "disc", "disc_real", "disc_fake"])
 
     def _batch_vae(self, x: Tensor) -> tuple[Tensor, Tensor, Tensor, FeatureSpec, FeatureSpec]:
         spec = self.model.stft(x)
@@ -74,7 +83,7 @@ class Trainer:
         vae = self.model.vae_prior.kld_loss(mean, log_var)
         return mag, phs, vae, real, recon
 
-    def _batch_gan(self, real: FeatureSpec, recon: FeatureSpec) -> tuple[Tensor, list[Tensor], Tensor]:
+    def _batch_gan(self, real: FeatureSpec, recon: FeatureSpec) -> tuple[Tensor, list[Tensor], Tensor, Tensor, Tensor]:
         """
         Computes losses for the generator and feature matching loss.
         WARNING: This function also SILENTLY computes the discriminator gradient.
@@ -93,7 +102,7 @@ class Trainer:
         #  Detach real features so they don't read the graph deleted from discriminator training.
         fm = [feature_match_loss(r.detach(), f)
             for r, f in zip(feats_real, feats_fake)]
-        return gen, fm, disc.detach()
+        return gen, fm, disc.detach(), logits_real.detach().mean(), logits_detach.mean()
 
     def _log_batch(self, losses: list[Tensor | list[Tensor] | None]):
         batch_data = [f"{self.model.step_cnt}"]
@@ -111,12 +120,12 @@ class Trainer:
     def _run_batch(self, batch: Tensor, log: bool = True, compiled: bool = True):
         mag, phs, vae, real, recon = (
             self._batch_vae_comp(batch) if compiled else self._batch_vae(batch))
-        gen = disc = fm = None
+        gen = disc = fm = disc_real = disc_fake = None
         tot_gen = mag + phs + vae * self.vae_w
 
         if tot_gen.item() > 400:
             print("Caught loss explosion bug!")
-            self._save("bug")
+            self.save("bug")
             for wav in batch:
                 mag, phs, vae, _, _ = self._batch_vae(wav)
                 if mag + phs + vae * self.vae_w < 200:
@@ -128,7 +137,7 @@ class Trainer:
 
         if self.gan_w is not None:
             assert type(self.gan_w) is float, "GAN weight is not a float"
-            gen, fm, disc = self._batch_gan(real, recon)
+            gen, fm, disc, disc_real, disc_fake = self._batch_gan(real, recon)
             tot_gen += gen * self.gan_w
             if self.fm_w is not None:
                 tot_gen += sum(fm) * self.fm_w
@@ -136,7 +145,7 @@ class Trainer:
         tot_gen.backward()
 
         if log: self._log_batch(
-            [mag, phs, vae, gen, fm, tot_gen, disc])
+            [mag, phs, vae, gen, fm, tot_gen, disc, disc_real, disc_fake])
 
     def _get_batch_flops(self, loader) -> int:
         wav = next(iter(loader))[0].to(self.device)
@@ -172,6 +181,8 @@ class Trainer:
             since_last_step = 0
             self.model.step_cnt += 1
             self.check_input()
+            if signal_caught:
+                return
 
     def check_input(self) -> bool:
         """Non-blocking stdin: 'p' -> viz now, 's' + Enter -> checkpoint."""
@@ -180,7 +191,7 @@ class Trainer:
             if line == "":  # EOF: stdin is not interactive, stop polling
                 raise OSError("stdin is not interactive")
             if line.strip().lower() == "s":
-                self._save(f"step_{self.model.step_cnt}")
+                self.save()
             if line.strip().lower() == "p":
                 wav = random.choice(self.dataset)[0].to(self.device)
                 self.show_spec(wav)
@@ -197,14 +208,18 @@ class Trainer:
         loader = torch.utils.data.DataLoader(self.dataset, 8, True, collate_fn=batch_wavs, num_workers=4)
         for epoch in range(epochs):
             self._run_epoch(loader, step_size=8)
-            self._save(f"step_{self.model.step_cnt}")
+            self.save()
+            if signal_caught:
+                return
 
-    def _save(self, name: str):
+    def save(self, name: str | None = None):
+        if name is None:
+            name = f"step_{self.model.step_cnt}"
         path = f"../../models/{VERSION}/{name}.pt"
         self.model.save_model(path)
         sym = f"../../models/{VERSION}/latest.pt"
         if os.path.exists(sym): os.remove(sym)
-        os.symlink(path, f"../../models/{VERSION}/latest.pt")
+        os.symlink(f"{name}.pt", f"../../models/{VERSION}/latest.pt")
         hist = f"../../models/{VERSION}/hist.csv"
         with open(hist, mode='a', newline='') as file:
             writer = csv.writer(file)
@@ -216,12 +231,17 @@ class Trainer:
 def main():
     model = VoiceCrack(1024, 4, 512)
     print_tree(model, show_leaves=True)
-    trainer = Trainer(model, torch.device("cuda"), vae_w=0.1, gan_w=0.1, fm_w=0.1, comp_batch=False)
+    trainer = Trainer(model, torch.device("cuda"), vae_w=0.1, gan_w=0.1, fm_w=0.5, comp_batch=False)
     if os.path.exists(f"../../models/{VERSION}/latest.pt"):
         trainer.model.load_checkpoint(f"../../models/{VERSION}/latest.pt")
     else:
         print("No checkpoint found. Training from scratch.")
-    trainer.run_training(10)
+    try:
+        trainer.run_training(10)
+    except Exception as e:
+        print(f"Exception caught: {e}.")
+        print("Saving checkpoint...")
+        trainer.save("interrupted.pt")
 
 if __name__ == "__main__":
     main()

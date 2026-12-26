@@ -1,5 +1,6 @@
 import os.path
 import random
+import numpy as np
 
 import torch
 from torch import Tensor
@@ -45,27 +46,27 @@ def load(cmd: list[str]) -> FeatureSpec:
 
 def main():
     in_spec = None
-    out_wav = None
+    out_wav: np.ndarray = np.zeros(0)
     while True:
         cmd = input("> ").split(" ")
         if cmd[0] == "exit":
             break
         elif cmd[0] == "load":
             in_spec = load(cmd[1:])
-            out_wav = model.stft.istft(in_spec)
+            out_wav = model.stft.istft(in_spec).detach().numpy()
         elif cmd[0] == "run":
             padded = F.pad(in_spec, (0, 0, 0, 0, model.latency, 0))
             out_spec = model(padded)
             out_spec.show_hsv()
-            out_wav = model.stft.istft(out_spec)
+            out_wav = model.stft.istft(out_spec).detach().numpy()
         elif cmd[0] == "test":
             in_spec = load(["vctk"])
             padded = F.pad(in_spec, (0, 0, 0, 0, model.latency, 0))
             out_spec = model(padded).detach().as_subclass(FeatureSpec)
             out_spec.show_hsv()
-            out_wav = model.stft.istft(out_spec)
+            out_wav = model.stft.istft(out_spec).detach().numpy()
             DeviceSink.dump_source(ArraySource(out_wav, 0.05, 48000))
-        elif out_wav is None:
+        elif out_wav.size == 0:
             print("Nothing to play")
         elif cmd[0] == "play":
             DeviceSink.dump_source(ArraySource(out_wav, 0.05, 48000))
