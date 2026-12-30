@@ -44,7 +44,11 @@ class MyConv(nn.Module):
         if isinstance(self.t_conv, nn.Conv1d):
             # For time_kernel[1] == 1, the two operations are commutative, this configuration uses less compute
             x = self.up_proj(x)
-            x = self.t_conv(x.swapdims(-3, -1)).swapdims(-3, -1) # conv is (B?, F, K, T)
+            x = x.swapdims(-3, -1)
+            shp = x.shape[0:-2]
+            x = x.flatten(0, -3)
+            x = self.t_conv(x) # conv is (B?*F, K, T)
+            x = x.unflatten(0, shp).swapdims(-3, -1)
         else:
             x = self.t_conv(x.swapdims(-3, -2)).swapdims(-3, -2) # conv is (B?, K, T, F)
             x = self.up_proj(x)

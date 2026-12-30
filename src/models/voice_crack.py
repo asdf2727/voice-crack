@@ -19,6 +19,7 @@ class VoiceCrack(nn.Module):
         self.win_chunks = win_chunks
         self.enc_layers = enc_layers
         self.dec_layers = dec_layers
+        self.n_bottleneck = n_bottleneck
         self.disc_channels = disc_channels
         self.step_cnt = 0
 
@@ -34,8 +35,7 @@ class VoiceCrack(nn.Module):
         return {
             "n_fft": self.n_fft,
             "win_chunks": self.win_chunks,
-            "enc_dim": self.enc_dim,
-            "dec_dim": self.dec_dim,
+            "n_bottleneck": self.n_bottleneck,
             "enc_layers": self.enc_layers,
             "dec_layers": self.dec_layers,
             "disc_channels": self.disc_channels,
