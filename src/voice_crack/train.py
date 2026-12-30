@@ -18,6 +18,8 @@ from models import *
 from modules import FeatureSpec
 from voice_crack.const import VERSION
 
+torch.backends.opt_einsum.strategy = 'optimal'
+
 signal_caught = False
 def signal_handler(sig, frame):
     global signal_caught
@@ -229,7 +231,7 @@ class Trainer:
 
 
 def main():
-    model = VoiceCrack(1024, 4, 512)
+    model = VoiceCrack(1024, 4, 128)
     print_tree(model, show_leaves=True)
     trainer = Trainer(model, torch.device("cuda"), vae_w=0.1, gan_w=0.1, fm_w=0.5, comp_batch=False)
     if os.path.exists(f"../../models/{VERSION}/latest.pt"):

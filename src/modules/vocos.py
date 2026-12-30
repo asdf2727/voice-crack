@@ -17,8 +17,7 @@ class MyStack(nn.Sequential):
                  layers: int,
                  slice: tuple[int, int],
                  bottleneck: tuple[int, int] = (0, 8),
-                 time_kernel: tuple[int, int] = (7, 1),
-                 hidden: int | None = None):
+                 time_kernel: tuple[int, int] = (7, 1),):
         scale = 1 / layers
-        super().__init__(*[ConvNeXt2D(slice, bottleneck, time_kernel, scale) for _ in range(layers)])
+        super().__init__(*[MyConv(slice, bottleneck, time_kernel, scale) for _ in range(layers)])
         self.latency = (time_kernel[0] - 1) * layers

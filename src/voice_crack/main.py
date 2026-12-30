@@ -15,15 +15,16 @@ from voice_crack.const import VERSION
 def check_strides(x: Tensor):
     print(f"shape {tuple(x.shape)} - stride - {x.stride()} - cont? {x.is_contiguous()}")
 
+torch.backends.opt_einsum.strategy = 'optimal'
 
 if os.path.exists(f"../../models/{VERSION}/latest.pt"):
     model = VoiceCrack.load_model(f"../../models/{VERSION}/latest.pt").eval()
 else:
     print("No model found! Creating new one")
-    model = VoiceCrack(1024, 4, 512).eval()
+    model = VoiceCrack(1024, 4, 128).eval()
 
 print_tree(model, show_leaves=True)
-print(model.vae_prior.snr[model.vae_prior.relevant_dims()])
+#print(model.vae_prior.snr[model.vae_prior.relevant_dims()])
 
 dataset = VCTK_092("../../datasets/", download=True)
 

@@ -9,6 +9,7 @@ class VoiceCrack(nn.Module):
     def __init__(self,
                  n_fft: int,
                  win_chunks: int,
+                 n_bottleneck: int | None = None,
                  enc_layers: int = 8,
                  dec_layers: int = 16,
                  disc_channels: int = 32,
@@ -16,15 +17,15 @@ class VoiceCrack(nn.Module):
         super().__init__()
         self.n_fft = n_fft
         self.win_chunks = win_chunks
-        self.enc_layers = enc_layers+
+        self.enc_layers = enc_layers
         self.dec_layers = dec_layers
         self.disc_channels = disc_channels
         self.step_cnt = 0
 
         self.stft = STFT(n_fft, win_chunks, stft_window)
-        slice = (self.stft.freq(), FeatureSpec.feat_count())
+        slice = (self.stft.freq, FeatureSpec.feat_count())
         self.enc_vocos = MyStack(self.enc_layers, slice)
-        self.bottleneck = VAE(slice[0] * slice[1])
+        self.bottleneck = VAE(slice[0] * slice[1], latent_dim=n_bottleneck)
         self.dec_vocos = MyStack(self.dec_layers, slice)
         self.vae_prior = vae_loss.UnitPrior(self.bottleneck.latent_dim)
         self.disc = STFTDiscriminator(disc_channels)
@@ -67,17 +68,15 @@ class VoiceCrack(nn.Module):
 
     def _encode_spec(self, spec: FeatureSpec) -> Tensor:
         """(B?, T, F, C) -> (B?, T, F)"""
-        flattened = torch.flatten(spec, -2, -1)  # flatten frequency and feature dimensions
-        return self.enc_vocos(self.enc_map(flattened))  # run encoder vocos
+        return self.enc_vocos(spec).flatten(-2)
 
     def _decode_spec(self, latent: Tensor) -> FeatureSpec:
         """(B?, T, F) -> (B?, T, F, C)"""
-        decoded = self.dec_map(self.dec_vocos(latent))  # run decoder vocos
-        split = torch.unflatten(decoded, -1, (-1, 3))  # unflatten into frequency bins with features
+        split = self.dec_vocos(latent.unflatten(-1, (-1, FeatureSpec.feat_count())))
         return split.as_subclass(FeatureSpec)
 
     def spec_to_latent(self, spec: FeatureSpec) -> tuple[Tensor, Tensor]:
-        """(B?, T, F, C) -> (B?, T, F), (B?, T, F)"""
+        """(B?, T, F) -> (B?, T, F), (B?, T, F)"""
         encoded = self._encode_spec(spec)
         mean, log_var = self.bottleneck.split(encoded)
         return mean, log_var
