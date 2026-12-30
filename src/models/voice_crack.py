@@ -9,8 +9,6 @@ class VoiceCrack(nn.Module):
     def __init__(self,
                  n_fft: int,
                  win_chunks: int,
-                 enc_dim: int,
-                 dec_dim: int | None = None,
                  enc_layers: int = 8,
                  dec_layers: int = 16,
                  disc_channels: int = 32,
@@ -18,20 +16,16 @@ class VoiceCrack(nn.Module):
         super().__init__()
         self.n_fft = n_fft
         self.win_chunks = win_chunks
-        self.enc_dim = enc_dim
-        self.dec_dim = dec_dim if dec_dim is not None else enc_dim
-        self.enc_layers = enc_layers
+        self.enc_layers = enc_layers+
         self.dec_layers = dec_layers
         self.disc_channels = disc_channels
         self.step_cnt = 0
 
         self.stft = STFT(n_fft, win_chunks, stft_window)
-        feats = FeatureSpec.feat_count() * self.stft.freq
-        self.enc_map = nn.Linear(feats, self.enc_dim)
-        self.enc_vocos = Vocos(self.enc_dim, self.enc_layers)
-        self.bottleneck = VAE(self.enc_dim, self.dec_dim)
-        self.dec_vocos = Vocos(self.dec_dim, self.dec_layers)
-        self.dec_map = nn.Linear(self.dec_dim, feats)
+        slice = (self.stft.freq(), FeatureSpec.feat_count())
+        self.enc_vocos = MyStack(self.enc_layers, slice)
+        self.bottleneck = VAE(slice[0] * slice[1])
+        self.dec_vocos = MyStack(self.dec_layers, slice)
         self.vae_prior = vae_loss.UnitPrior(self.bottleneck.latent_dim)
         self.disc = STFTDiscriminator(disc_channels)
 

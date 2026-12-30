@@ -20,7 +20,7 @@ if os.path.exists(f"../../models/{VERSION}/latest.pt"):
     model = VoiceCrack.load_model(f"../../models/{VERSION}/latest.pt").eval()
 else:
     print("No model found! Creating new one")
-    model = VoiceCrack(1024, 2, 512).eval()
+    model = VoiceCrack(1024, 4, 512).eval()
 
 print_tree(model, show_leaves=True)
 print(model.vae_prior.snr[model.vae_prior.relevant_dims()])
@@ -36,12 +36,12 @@ def load(cmd: list[str]) -> FeatureSpec:
         wav = torch.load(cmd[1], map_location="cpu")
     else:
         wav = Tensor(FileSource(cmd[0], 128, 48000).get_wav())
-    spec0 = stft.STFT(model.n_fft // 2, model.win_chunks)(wav)
-    spec0.show_hsv()
+    #spec0 = stft.STFT(model.n_fft // 2, model.win_chunks)(wav)
+    #spec0.show_hsv()
     spec = model.stft(wav)
     spec.show_hsv()
-    spec2 = stft.STFT(model.n_fft * 2, model.win_chunks)(wav)
-    spec2.show_hsv()
+    #spec2 = stft.STFT(model.n_fft * 2, model.win_chunks)(wav)
+    #spec2.show_hsv()
     return spec
 
 def main():
